@@ -303,45 +303,53 @@
                     ipAddress: userIp
                 });
                 
-                const response = await fetch(GAS_URL, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                    },
-                    body: JSON.stringify({
-                        employeeName: employeeName,
-                        lineId: userLineId,
-                        punchType: type,
-                        ipAddress: userIp
-                    }),
-                    mode: 'cors'
+                // 使用 XMLHttpRequest 代替 fetch (更好的相容性)
+                const xhr = new XMLHttpRequest();
+                xhr.open('POST', GAS_URL, true);
+                xhr.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
+                
+                xhr.onload = function() {
+                    console.log('收到回應:', xhr.status, xhr.responseText);
+                    buttons.forEach(btn => btn.disabled = false);
+                    
+                    try {
+                        const result = JSON.parse(xhr.responseText);
+                        if (result.status === 'success') {
+                            let msg = `✅ ${result.message}`;
+                            if (result.workHours) {
+                                msg += `\n📊 本日工時: ${result.workHours} 小時`;
+                            }
+                            showMessage(msg, 'success');
+                            
+                            // 成功後儲存姓名
+                            try {
+                                localStorage.setItem('employeeName', employeeName);
+                            } catch (e) {
+                                // localStorage 可能被禁用,忽略錯誤
+                            }
+                        } else {
+                            showMessage(`❌ 打卡失敗\n原因: ${result.message}`, 'error');
+                        }
+                    } catch (parseError) {
+                        console.error('解析回應失敗:', parseError);
+                        showMessage('❌ 打卡失敗\n原因: 伺服器回應格式錯誤', 'error');
+                    }
+                };
+                
+                xhr.onerror = function() {
+                    console.error('請求失敗');
+                    buttons.forEach(btn => btn.disabled = false);
+                    showMessage('❌ 打卡失敗\n原因: 無法連線到伺服器\n請確認:\n1. GAS_URL 是否正確\n2. 網路連線是否正常', 'error');
+                };
+                
+                const payload = JSON.stringify({
+                    employeeName: employeeName,
+                    lineId: userLineId,
+                    punchType: type,
+                    ipAddress: userIp
                 });
                 
-                console.log('收到回應:', response.status, response.statusText);
-                
-                // 檢查 HTTP 狀態
-                if (!response.ok) {
-                    throw new Error(`HTTP錯誤! 狀態碼: ${response.status}`);
-                }
-                
-                const result = await response.json();
-                
-                if (result.status === 'success') {
-                    let msg = `✅ ${type}打卡成功!`;
-                    if (result.workHours) {
-                        msg += `\n📊 本日工時: ${result.workHours} 小時`;
-                    }
-                    showMessage(msg, 'success');
-                    
-                    // 成功後儲存姓名到 localStorage (方便下次使用)
-                    try {
-                        localStorage.setItem('employeeName', employeeName);
-                    } catch (e) {
-                        // localStorage 可能被禁用,忽略錯誤
-                    }
-                } else {
-                    showMessage(`❌ 打卡失敗\n原因: ${result.message}`, 'error');
-                }
+                xhr.send(payload);
                 
             } catch (error) {
                 console.error('打卡錯誤:', error);
@@ -350,6 +358,8 @@
                     message: error.message,
                     stack: error.stack
                 });
+                
+                buttons.forEach(btn => btn.disabled = false);
                 
                 // 根據錯誤類型顯示不同訊息
                 if (error.message.includes('Failed to fetch') || error.name === 'TypeError') {
@@ -362,8 +372,8 @@
                     showMessage(`❌ 打卡失敗\n原因: ${error.message}\n\n詳細資訊請查看 Console`, 'error');
                 }
             } finally {
-                // 重新啟用按鈕
-                buttons.forEach(btn => btn.disabled = false);
+                // XMLHttpRequest 會在 onload/onerror 中處理按鈕重新啟用
+                // 所以這裡不需要再次啟用
             }
         }
 
