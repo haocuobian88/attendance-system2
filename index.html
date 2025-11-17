@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>員工打卡系統</title>
+    <script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Arial', 'Microsoft JhengHei', sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+        
+        .container {
+            background: white;
+            border-radius: 20px;
+            padding: 40px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+            max-width: 400px;
+            width: 100%;
+        }
+        
+        h1 {
+            color: #667eea;
+            text-align: center;
+            margin-bottom: 30px;
+            font-size: 28px;
+        }
+        
+        .info-box {
+            background: #f7f7ff;
+            border-radius: 10px;
+            padding: 20px;
+            margin-bottom: 20px;
+        }
+        
+        .info-item {
+            margin-bottom: 10px;
+            font-size: 14px;
+            color: #555;
+        }
+        
+        .info-label {
+            font-weight: bold;
+            color: #667eea;
+        }
+        
+        input {
+            width: 100%;
+            padding: 15px;
+            border: 2px solid #e0e0e0;
+            border-radius: 10px;
+            font-size: 16px;
+            margin-bottom: 20px;
+            transition: border-color 0.3s;
+        }
+        
+        input:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+        
+        .button-group {
+            display: flex;
+            gap: 10px;
+            margin-top: 20px;
+        }
+        
+        button {
+            flex: 1;
+            padding: 15px;
+            border: none;
+            border-radius: 10px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+        
+        .btn-in {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+        
+        .btn-out {
+            background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+            color: white;
+        }
+        
+        button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 20px rgba(0,0,0,0.2);
+        }
+        
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none;
+        }
+        
+        .message {
+            margin-top: 20px;
+            padding: 15px;
+            border-radius: 10px;
+            text-align: center;
+            font-weight: bold;
+            display: none;
+            white-space: pre-line;
+            line-height: 1.6;
+        }
+        
+        .message.success {
+            background: #d4edda;
+            color: #155724;
+            border: 2px solid #c3e6cb;
+            display: block;
+        }
+        
+        .message.error {
+            background: #f8d7da;
+            color: #721c24;
+            border: 2px solid #f5c6cb;
+            display: block;
+        }
+        
+        .message.info {
+            background: #d1ecf1;
+            color: #0c5460;
+            border: 2px solid #bee5eb;
+            display: block;
+        }
+        
+        .loading {
+            text-align: center;
+            color: #667eea;
+            font-size: 18px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>📋 員工打卡系統</h1>
+        
+        <div id="loading" class="loading">
+            載入中...
+        </div>
+        
+        <div id="mainContent" style="display: none;">
+            <div class="info-box">
+                <div class="info-item">
+                    <span class="info-label">LINE ID:</span>
+                    <span id="lineId">-</span>
+                </div>
+                <div class="info-item">
+                    <span class="info-label">IP位址:</span>
+                    <span id="ipAddress">-</span>
+                </div>
+                <div class="info-item">
+                    <span class="info-label">時間:</span>
+                    <span id="currentTime">-</span>
+                </div>
+            </div>
+            
+            <input type="text" id="employeeName" placeholder="請輸入您的姓名">
+            
+            <div class="button-group">
+                <button class="btn-in" onclick="punch('上班')">
+                    ⏰ 上班打卡
+                </button>
+                <button class="btn-out" onclick="punch('下班')">
+                    🏠 下班打卡
+                </button>
+            </div>
+            
+            <div id="message" class="message"></div>
+        </div>
+    </div>
+
+    <script>
+        // ⚠️ 請替換以下三個值
+        const LIFF_ID = '2008512512-3Ljw5Zb7';  // 從LINE Developers取得
+        const GAS_URL = 'https://script.google.com/macros/s/AKfycbxaUp--sXXEIYCEwksKwPD61rvxiXtCH5LRuaTCqv6a0_TaI8FeEcU4mpFYSgew44ayQA/exec';  // 從Google Apps Script取得
+        
+        let userLineId = '';
+        let userIp = '';
+
+        // 初始化LIFF
+        async function initializeLiff() {
+            try {
+                await liff.init({ liffId: LIFF_ID });
+                
+                if (!liff.isLoggedIn()) {
+                    liff.login();
+                    return;
+                }
+                
+                // 取得用戶資訊
+                const profile = await liff.getProfile();
+                userLineId = profile.userId;
+                document.getElementById('lineId').textContent = profile.displayName || userLineId.substring(0, 10) + '...';
+                
+                // 嘗試載入上次儲存的姓名
+                try {
+                    const savedName = localStorage.getItem('employeeName');
+                    if (savedName) {
+                        document.getElementById('employeeName').value = savedName;
+                    }
+                } catch (e) {
+                    // localStorage 可能被禁用,忽略錯誤
+                }
+                
+                // 取得IP
+                await getIpAddress();
+                
+                // 更新時間
+                updateTime();
+                setInterval(updateTime, 1000);
+                
+                // 顯示主要內容
+                document.getElementById('loading').style.display = 'none';
+                document.getElementById('mainContent').style.display = 'block';
+                
+            } catch (error) {
+                console.error('LIFF初始化失敗:', error);
+                document.getElementById('loading').textContent = '初始化失敗,請重新整理頁面';
+            }
+        }
+
+        // 取得IP位址
+        async function getIpAddress() {
+            try {
+                const response = await fetch('https://api.ipify.org?format=json');
+                const data = await response.json();
+                userIp = data.ip;
+                document.getElementById('ipAddress').textContent = userIp;
+            } catch (error) {
+                userIp = '無法取得';
+                document.getElementById('ipAddress').textContent = userIp;
+            }
+        }
+
+        // 更新時間
+        function updateTime() {
+            const now = new Date();
+            const timeString = now.toLocaleString('zh-TW', {
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit',
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit',
+                hour12: false
+            });
+            document.getElementById('currentTime').textContent = timeString;
+        }
+
+        // 打卡功能
+        async function punch(type) {
+            const employeeName = document.getElementById('employeeName').value.trim();
+            const messageDiv = document.getElementById('message');
+            
+            // 驗證姓名
+            if (!employeeName) {
+                showMessage('❌ 請輸入姓名', 'error');
+                return;
+            }
+            
+            if (employeeName.length < 2) {
+                showMessage('❌ 姓名至少需要2個字元', 'error');
+                return;
+            }
+            
+            // 禁用按鈕並顯示處理中
+            const buttons = document.querySelectorAll('button');
+            buttons.forEach(btn => btn.disabled = true);
+            showMessage('⏳ 打卡處理中...', 'info');
+            
+            try {
+                // 檢查是否有設定 GAS_URL
+                if (GAS_URL === 'YOUR_GOOGLE_APPS_SCRIPT_URL') {
+                    showMessage('❌ 系統設定錯誤: 尚未設定 Google Apps Script URL', 'error');
+                    buttons.forEach(btn => btn.disabled = false);
+                    return;
+                }
+                
+                console.log('開始打卡請求...');
+                console.log('GAS_URL:', GAS_URL);
+                console.log('打卡資料:', {
+                    employeeName: employeeName,
+                    lineId: userLineId,
+                    punchType: type,
+                    ipAddress: userIp
+                });
+                
+                const response = await fetch(GAS_URL, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        employeeName: employeeName,
+                        lineId: userLineId,
+                        punchType: type,
+                        ipAddress: userIp
+                    }),
+                    mode: 'cors'
+                });
+                
+                console.log('收到回應:', response.status, response.statusText);
+                
+                // 檢查 HTTP 狀態
+                if (!response.ok) {
+                    throw new Error(`HTTP錯誤! 狀態碼: ${response.status}`);
+                }
+                
+                const result = await response.json();
+                
+                if (result.status === 'success') {
+                    let msg = `✅ ${type}打卡成功!`;
+                    if (result.workHours) {
+                        msg += `\n📊 本日工時: ${result.workHours} 小時`;
+                    }
+                    showMessage(msg, 'success');
+                    
+                    // 成功後儲存姓名到 localStorage (方便下次使用)
+                    try {
+                        localStorage.setItem('employeeName', employeeName);
+                    } catch (e) {
+                        // localStorage 可能被禁用,忽略錯誤
+                    }
+                } else {
+                    showMessage(`❌ 打卡失敗\n原因: ${result.message}`, 'error');
+                }
+                
+            } catch (error) {
+                console.error('打卡錯誤:', error);
+                console.error('錯誤詳情:', {
+                    name: error.name,
+                    message: error.message,
+                    stack: error.stack
+                });
+                
+                // 根據錯誤類型顯示不同訊息
+                if (error.message.includes('Failed to fetch') || error.name === 'TypeError') {
+                    showMessage('❌ 打卡失敗\n\n可能原因:\n1. Google Apps Script URL 不正確\n2. Apps Script 部署權限設定錯誤\n3. 網路連線問題\n\n請檢查 Console 錯誤訊息', 'error');
+                } else if (error.message.includes('HTTP錯誤')) {
+                    showMessage(`❌ 打卡失敗\n原因: ${error.message}\n請檢查 Google Apps Script 部署設定`, 'error');
+                } else if (error.name === 'SyntaxError') {
+                    showMessage('❌ 打卡失敗\n原因: 伺服器回應格式錯誤\n請檢查 Google Apps Script 程式碼', 'error');
+                } else {
+                    showMessage(`❌ 打卡失敗\n原因: ${error.message}\n\n詳細資訊請查看 Console`, 'error');
+                }
+            } finally {
+                // 重新啟用按鈕
+                buttons.forEach(btn => btn.disabled = false);
+            }
+        }
+
+        // 顯示訊息
+        function showMessage(text, type) {
+            const messageDiv = document.getElementById('message');
+            messageDiv.textContent = text;
+            messageDiv.className = 'message ' + type;
+            messageDiv.style.display = 'block';
+            
+            // 成功訊息3秒後自動隱藏,錯誤訊息5秒後隱藏
+            const hideDelay = type === 'success' ? 3000 : 5000;
+            
+            setTimeout(() => {
+                messageDiv.style.display = 'none';
+            }, hideDelay);
+        }
+
+        // 啟動應用
+        window.onload = initializeLiff;
+    </script>
+</body>
+</html>
